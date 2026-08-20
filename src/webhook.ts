@@ -27,7 +27,39 @@ export async function handleWebhook(c: Context<{ Bindings: Env }>): Promise<Resp
   const now = Date.now()
   const rawHeaders = maskHeaders(c.req.raw.headers)
 
-  const form = await c.req.raw.formData()
+  const bodyBytes = await c.req.raw.arrayBuffer()
+
+  let form: FormData
+  try {
+    form = await new Request('https://parse.invalid/', {
+      method: 'POST',
+      headers: { 'content-type': c.req.header('content-type') ?? '' },
+      body: bodyBytes,
+    }).formData()
+  } catch (error) {
+    const rawBodyKey = `raw/${id}.bin`
+    await c.env.BUCKET.put(rawBodyKey, bodyBytes)
+
+    const recording: Recording = {
+      id,
+      recorded_at: null,
+      client: null,
+      transcription: null,
+      audio_key: null,
+      audio_size: null,
+      audio_content_type: null,
+      status: 'unparsed',
+      raw_headers: rawHeaders,
+      raw_fields: JSON.stringify({ names: [], values: {}, parseError: String(error) }),
+      raw_body_key: rawBodyKey,
+      notify_error: null,
+      created_at: now,
+    }
+
+    await insertRecording(c.env.DB, recording)
+
+    return c.json({ id, status: 'unparsed' }, 200)
+  }
 
   const names: string[] = []
   const values: Record<string, string> = {}
