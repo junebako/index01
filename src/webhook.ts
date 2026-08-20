@@ -13,6 +13,7 @@ function maskHeaders(headers: Headers): string {
 
 function parseRecordedAt(value: string | null): number | null {
   if (value === null) return null
+  if (!/^-?\d+$/.test(value)) return null
   const parsed = Number(value)
   return Number.isFinite(parsed) ? parsed : null
 }

@@ -21,26 +21,46 @@ async function send(req: Request) {
   return res
 }
 
+async function countRecordings(): Promise<number> {
+  const row = await env.DB.prepare('SELECT COUNT(*) as count FROM recordings').first<{ count: number }>()
+  return row?.count ?? 0
+}
+
+async function countAudioObjects(): Promise<number> {
+  const list = await env.BUCKET.list({ prefix: 'audio/' })
+  return list.objects.length
+}
+
 describe('POST /webhook', () => {
-  it('トークンがなければ 401 で保存もしない', async () => {
+  it('トークンがなければ 401 で D1 にも R2 にも何も保存しない', async () => {
     const form = new FormData()
     form.set('recordedAt', '1755000000000')
     form.set('client', 'ring')
+    form.set('audio', new File([new Uint8Array([1, 2, 3, 4])], 'rec.m4a', { type: 'audio/mp4' }))
+
+    const before = { rows: await countRecordings(), objects: await countAudioObjects() }
 
     const res = await send(
       new Request('https://index01.test/webhook', { method: 'POST', body: form }),
     )
 
     expect(res.status).toBe(401)
+    expect(await countRecordings()).toBe(before.rows)
+    expect(await countAudioObjects()).toBe(before.objects)
   })
 
-  it('トークンが違えば 401', async () => {
+  it('トークンが違えば 401 で D1 にも R2 にも何も保存しない', async () => {
     const form = new FormData()
     form.set('client', 'ring')
+    form.set('audio', new File([new Uint8Array([5, 6])], 'rec.m4a', { type: 'audio/mp4' }))
+
+    const before = { rows: await countRecordings(), objects: await countAudioObjects() }
 
     const res = await send(post(form, { headers: { authorization: 'Bearer wrong-token' } }))
 
     expect(res.status).toBe(401)
+    expect(await countRecordings()).toBe(before.rows)
+    expect(await countAudioObjects()).toBe(before.objects)
   })
 
   it('文字起こしのみを保存する', async () => {
@@ -109,6 +129,20 @@ describe('POST /webhook', () => {
     const saved = await getRecording(env.DB, id)
     expect(saved?.recorded_at).toBeNull()
     expect(JSON.parse(saved!.raw_fields).values.recordedAt).toBe('not-a-number')
+  })
+
+  it('recordedAt が空文字列でも 200 で保存し、1970-01-01 にはしない', async () => {
+    const form = new FormData()
+    form.set('recordedAt', '')
+    form.set('client', 'ring')
+
+    const res = await send(post(form))
+    expect(res.status).toBe(200)
+
+    const { id } = await res.json<{ id: string }>()
+    const saved = await getRecording(env.DB, id)
+    expect(saved?.recorded_at).toBeNull()
+    expect(JSON.parse(saved!.raw_fields).values.recordedAt).toBe('')
   })
 
   it('未知のフィールドを raw_fields に残す', async () => {
