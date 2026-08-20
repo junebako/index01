@@ -1,7 +1,15 @@
 import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import app from '../src/index'
 import { getRecording } from '../src/db'
+
+beforeEach(() => {
+  vi.stubGlobal('fetch', async () => new Response('ok', { status: 200 }))
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 describe('POST /webhook (パース不能)', () => {
   it('multipart でないボディを生のまま保存して 200 を返す', async () => {

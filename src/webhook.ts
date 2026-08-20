@@ -1,6 +1,7 @@
 import type { Context } from 'hono'
 import { verifyBearerToken } from './auth'
 import { insertRecording } from './db'
+import { notifySlack } from './slack'
 import type { Env, Recording } from './types'
 
 function maskHeaders(headers: Headers): string {
@@ -40,7 +41,7 @@ export async function handleWebhook(c: Context<{ Bindings: Env }>): Promise<Resp
     const rawBodyKey = `raw/${id}.bin`
     await c.env.BUCKET.put(rawBodyKey, bodyBytes)
 
-    const recording: Recording = {
+    const unparsedRecording: Recording = {
       id,
       recorded_at: null,
       client: null,
@@ -56,7 +57,9 @@ export async function handleWebhook(c: Context<{ Bindings: Env }>): Promise<Resp
       created_at: now,
     }
 
-    await insertRecording(c.env.DB, recording)
+    await insertRecording(c.env.DB, unparsedRecording)
+
+    c.executionCtx.waitUntil(notifySlack(c.env, unparsedRecording))
 
     return c.json({ id, status: 'unparsed' }, 200)
   }
@@ -104,6 +107,8 @@ export async function handleWebhook(c: Context<{ Bindings: Env }>): Promise<Resp
   }
 
   await insertRecording(c.env.DB, recording)
+
+  c.executionCtx.waitUntil(notifySlack(c.env, recording))
 
   return c.json({ id }, 200)
 }

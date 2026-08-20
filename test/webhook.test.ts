@@ -1,9 +1,17 @@
 import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import app from '../src/index'
 import { getRecording } from '../src/db'
 
 const TOKEN = 'test-token'
+
+beforeEach(() => {
+  vi.stubGlobal('fetch', async () => new Response('ok', { status: 200 }))
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
 
 function post(body: BodyInit, init: RequestInit = {}) {
   return new Request('https://index01.test/webhook', {
