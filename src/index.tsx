@@ -25,8 +25,11 @@ function resolveRange(range: R2Range, size: number): { start: number; end: numbe
 
 // Range ヘッダを解釈し、リクエストされた範囲が充足可能かどうかを判定する。
 // - ヘッダ自体が `bytes=start-end` 構文でなければ無視する (null: 通常の 200 応答)
+// - start > end の逆転レンジも構文として無効なので無視する (null: 通常の 200 応答。
+//   RFC 9110 §14.1.1 は無効な Range ヘッダを無視するよう定める)
 // - 開始位置がオブジェクトサイズ以上、または suffix が 0 以下なら充足不可 (false: 416)
-// - それ以外は充足可能 (true: 206。実際の範囲は R2 が返す object.range を使う)
+// - それ以外は充足可能 (true: 206。実際の範囲は R2 が返す object.range を使う。
+//   end がオブジェクトサイズを超える場合も R2 側で残りバイト数にクランプされる)
 function isSatisfiableRange(rangeHeader: string, size: number): boolean | null {
   const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim())
   if (!match || (match[1] === '' && match[2] === '')) return null
@@ -36,6 +39,8 @@ function isSatisfiableRange(rangeHeader: string, size: number): boolean | null {
     return Number(endStr) > 0
   }
   const start = Number(startStr)
+  if (endStr !== '' && Number(endStr) < start) return null
+
   return start >= 0 && start < size
 }
 

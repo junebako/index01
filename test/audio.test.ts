@@ -78,9 +78,24 @@ describe('GET /r/:id/audio', () => {
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]))
   })
 
-  it('範囲外の Range は 416 になる', async () => {
+  it('範囲外の Range は 416 と content-range を返す', async () => {
     const res = await get('/r/audio-1/audio', { authorization: CREDS, range: 'bytes=999999-' })
     expect(res.status).toBe(416)
+    expect(res.headers.get('content-range')).toBe('bytes */8')
+  })
+
+  it('end がサイズを超える Range はクランプされた content-range を返す', async () => {
+    const res = await get('/r/audio-1/audio', { authorization: CREDS, range: 'bytes=0-100' })
+    expect(res.status).toBe(206)
+    expect(res.headers.get('content-range')).toBe('bytes 0-7/8')
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]))
+  })
+
+  it('逆転レンジ (start > end) は無視されて 200 で全体を返す', async () => {
+    const res = await get('/r/audio-1/audio', { authorization: CREDS, range: 'bytes=5-3' })
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-range')).toBeNull()
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]))
   })
 
   it('音声がない録音は 404', async () => {
