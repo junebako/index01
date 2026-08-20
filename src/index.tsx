@@ -1,13 +1,22 @@
 import { Hono } from 'hono'
+import { html } from 'hono/html'
 import { handleWebhook } from './webhook'
 import { dashboardAuth } from './auth'
 import { listRecordings, getRecording } from './db'
 import { IndexPage, DetailPage } from './views'
+import { PER_PAGE } from './constants'
 import type { Env } from './types'
 
-const PER_PAGE = 50
-
 const app = new Hono<{ Bindings: Env }>()
+
+// `?page=` は数値化して安全な非負整数に丸める。Infinity や NaN、小数はそのまま
+// D1 の bind に渡すとエラーになったり半端なオフセットになったりするため、
+// 有限でない値は 0 に、小数は切り捨てる。
+function parsePage(raw: string | undefined): number {
+  const n = Number(raw ?? '0')
+  if (!Number.isFinite(n)) return 0
+  return Math.max(0, Math.floor(n))
+}
 
 // R2Range は { offset, length? } | { offset?, length } | { suffix } のいずれか。
 // どの形でも Content-Range に使う [start, end] (両端含む) を算出する。
@@ -51,31 +60,51 @@ app.use('/', dashboardAuth)
 app.use('/r/*', dashboardAuth)
 
 app.get('/', async (c) => {
-  const page = Math.max(0, Number(c.req.query('page') ?? '0') || 0)
-  const recordings = await listRecordings(c.env.DB, PER_PAGE, page * PER_PAGE)
-  return c.html(<IndexPage recordings={recordings} page={page} />)
+  const page = parsePage(c.req.query('page'))
+  // 次ページの有無を判定するため PER_PAGE + 1 件取得し、表示は PER_PAGE 件に切り詰める。
+  // こうしないと総件数がちょうど PER_PAGE の倍数のとき、空の次ページへのリンクが出てしまう。
+  const rows = await listRecordings(c.env.DB, PER_PAGE + 1, page * PER_PAGE)
+  const hasNext = rows.length > PER_PAGE
+  const recordings = rows.slice(0, PER_PAGE)
+  return c.html(html`<!doctype html>${<IndexPage recordings={recordings} page={page} hasNext={hasNext} />}`)
 })
 
 app.get('/r/:id/audio', async (c) => {
   const recording = await getRecording(c.env.DB, c.req.param('id'))
   if (!recording?.audio_key) return c.notFound()
 
-  const object = await c.env.BUCKET.get(recording.audio_key, {
-    range: c.req.raw.headers,
-    onlyIf: c.req.raw.headers,
-  })
+  const rangeHeader = c.req.raw.headers.get('range')
+
+  let object: R2ObjectBody | R2Object | null
+  try {
+    object = await c.env.BUCKET.get(recording.audio_key, {
+      range: c.req.raw.headers,
+      onlyIf: c.req.raw.headers,
+    })
+  } catch (error) {
+    // 実運用の R2 は、事前の isSatisfiableRange チェックをすり抜けた充足不可能な Range に対して
+    // 例外を投げることがある (ローカルのシミュレータはオブジェクトを返すだけなので再現しない)。
+    // Range 指定時に限り 416 として扱い、それ以外の失敗はそのまま投げ直して隠さない。
+    if (!rangeHeader) throw error
+    const head = await c.env.BUCKET.head(recording.audio_key)
+    if (!head) throw error
+    const headers = new Headers()
+    headers.set('content-range', `bytes */${head.size}`)
+    headers.set('x-content-type-options', 'nosniff')
+    return new Response(null, { status: 416, headers })
+  }
   if (!object) return c.notFound()
 
   const headers = new Headers()
   object.writeHttpMetadata(headers)
   headers.set('etag', object.httpEtag)
   headers.set('accept-ranges', 'bytes')
+  headers.set('x-content-type-options', 'nosniff')
 
   if (!('body' in object)) {
     return new Response(null, { status: 304, headers })
   }
 
-  const rangeHeader = c.req.raw.headers.get('range')
   const satisfiable = rangeHeader ? isSatisfiableRange(rangeHeader, object.size) : null
 
   if (satisfiable === false) {
@@ -92,10 +121,26 @@ app.get('/r/:id/audio', async (c) => {
   return new Response(object.body, { status: 200, headers })
 })
 
+app.get('/r/:id/raw', async (c) => {
+  const recording = await getRecording(c.env.DB, c.req.param('id'))
+  if (!recording?.raw_body_key) return c.notFound()
+
+  const object = await c.env.BUCKET.get(recording.raw_body_key)
+  if (!object) return c.notFound()
+
+  const headers = new Headers()
+  object.writeHttpMetadata(headers)
+  headers.set('etag', object.httpEtag)
+  headers.set('x-content-type-options', 'nosniff')
+  headers.set('content-disposition', `attachment; filename="${recording.id}.bin"`)
+
+  return new Response(object.body, { status: 200, headers })
+})
+
 app.get('/r/:id', async (c) => {
   const recording = await getRecording(c.env.DB, c.req.param('id'))
   if (!recording) return c.notFound()
-  return c.html(<DetailPage recording={recording} />)
+  return c.html(html`<!doctype html>${<DetailPage recording={recording} />}`)
 })
 
 export default app

@@ -27,7 +27,15 @@ function Layout({ title, children }: { title: string; children: unknown }) {
   )
 }
 
-export function IndexPage({ recordings, page }: { recordings: Recording[]; page: number }) {
+export function IndexPage({
+  recordings,
+  page,
+  hasNext,
+}: {
+  recordings: Recording[]
+  page: number
+  hasNext: boolean
+}) {
   return (
     <Layout title="Index01 Recordings">
       <h1>Index01 Recordings</h1>
@@ -46,7 +54,7 @@ export function IndexPage({ recordings, page }: { recordings: Recording[]; page:
       ))}
       <p>
         {page > 0 && <a href={`/?page=${page - 1}`}>前のページ</a>}{' '}
-        {recordings.length === 50 && <a href={`/?page=${page + 1}`}>次のページ</a>}
+        {hasNext && <a href={`/?page=${page + 1}`}>次のページ</a>}
       </p>
     </Layout>
   )
@@ -88,7 +96,8 @@ export function DetailPage({ recording }: { recording: Recording }) {
 
       {recording.raw_body_key && (
         <p>
-          パースできなかった生ボディ: <code>{recording.raw_body_key}</code>
+          パースできなかった生ボディ: <code>{recording.raw_body_key}</code>{' '}
+          (<a href={`/r/${recording.id}/raw`}>ダウンロード</a>)
         </p>
       )}
     </Layout>

@@ -117,3 +117,4 @@ Index01 の設定画面 (MCP Webhook) に以下を入力する。
 | `GET /` | Basic 認証 (`DASHBOARD_USER` / `DASHBOARD_PASSWORD`) | 録音一覧 UI |
 | `GET /r/:id` | Basic 認証 | 録音詳細 UI |
 | `GET /r/:id/audio` | Basic 認証 | 音声のストリーミング配信 (Range 対応) |
+| `GET /r/:id/raw` | Basic 認証 | パース不能だった生ボディのダウンロード (`raw_body_key` がある録音のみ) |
