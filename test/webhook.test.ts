@@ -1,0 +1,139 @@
+import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
+import { describe, it, expect } from 'vitest'
+import app from '../src/index'
+import { getRecording } from '../src/db'
+
+const TOKEN = 'test-token'
+
+function post(body: BodyInit, init: RequestInit = {}) {
+  return new Request('https://index01.test/webhook', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${TOKEN}`, ...(init.headers as Record<string, string>) },
+    body,
+    ...init,
+  })
+}
+
+async function send(req: Request) {
+  const ctx = createExecutionContext()
+  const res = await app.fetch(req, env, ctx)
+  await waitOnExecutionContext(ctx)
+  return res
+}
+
+describe('POST /webhook', () => {
+  it('トークンがなければ 401 で保存もしない', async () => {
+    const form = new FormData()
+    form.set('recordedAt', '1755000000000')
+    form.set('client', 'ring')
+
+    const res = await send(
+      new Request('https://index01.test/webhook', { method: 'POST', body: form }),
+    )
+
+    expect(res.status).toBe(401)
+  })
+
+  it('トークンが違えば 401', async () => {
+    const form = new FormData()
+    form.set('client', 'ring')
+
+    const res = await send(post(form, { headers: { authorization: 'Bearer wrong-token' } }))
+
+    expect(res.status).toBe(401)
+  })
+
+  it('文字起こしのみを保存する', async () => {
+    const form = new FormData()
+    form.set('recordedAt', '1755000000000')
+    form.set('client', 'ring')
+    form.set('transcription', '牛乳を買う')
+
+    const res = await send(post(form))
+    expect(res.status).toBe(200)
+
+    const { id } = await res.json<{ id: string }>()
+    const saved = await getRecording(env.DB, id)
+    expect(saved?.status).toBe('ok')
+    expect(saved?.transcription).toBe('牛乳を買う')
+    expect(saved?.client).toBe('ring')
+    expect(saved?.recorded_at).toBe(1755000000000)
+    expect(saved?.audio_key).toBeNull()
+  })
+
+  it('音声のみを R2 に保存する', async () => {
+    const form = new FormData()
+    form.set('recordedAt', '1755000000000')
+    form.set('client', 'ring')
+    form.set('audio', new File([new Uint8Array([1, 2, 3, 4])], 'rec.m4a', { type: 'audio/mp4' }))
+
+    const res = await send(post(form))
+    expect(res.status).toBe(200)
+
+    const { id } = await res.json<{ id: string }>()
+    const saved = await getRecording(env.DB, id)
+    expect(saved?.audio_key).toBe(`audio/${id}.m4a`)
+    expect(saved?.audio_size).toBe(4)
+    expect(saved?.audio_content_type).toBe('audio/mp4')
+    expect(saved?.transcription).toBeNull()
+
+    const object = await env.BUCKET.get(`audio/${id}.m4a`)
+    expect(object).not.toBeNull()
+    expect(await object!.arrayBuffer()).toEqual(new Uint8Array([1, 2, 3, 4]).buffer)
+  })
+
+  it('音声と文字起こしの両方を保存する', async () => {
+    const form = new FormData()
+    form.set('recordedAt', '1755000000000')
+    form.set('client', 'ring')
+    form.set('transcription', '両方入り')
+    form.set('audio', new File([new Uint8Array([9])], 'rec.m4a', { type: 'audio/mp4' }))
+
+    const res = await send(post(form))
+    const { id } = await res.json<{ id: string }>()
+    const saved = await getRecording(env.DB, id)
+
+    expect(saved?.transcription).toBe('両方入り')
+    expect(saved?.audio_key).toBe(`audio/${id}.m4a`)
+  })
+
+  it('recordedAt が数値でなくても 200 で保存し、生の値を残す', async () => {
+    const form = new FormData()
+    form.set('recordedAt', 'not-a-number')
+    form.set('client', 'ring')
+
+    const res = await send(post(form))
+    expect(res.status).toBe(200)
+
+    const { id } = await res.json<{ id: string }>()
+    const saved = await getRecording(env.DB, id)
+    expect(saved?.recorded_at).toBeNull()
+    expect(JSON.parse(saved!.raw_fields).values.recordedAt).toBe('not-a-number')
+  })
+
+  it('未知のフィールドを raw_fields に残す', async () => {
+    const form = new FormData()
+    form.set('client', 'ring')
+    form.set('mood', 'happy')
+
+    const res = await send(post(form))
+    const { id } = await res.json<{ id: string }>()
+    const saved = await getRecording(env.DB, id)
+
+    const rawFields = JSON.parse(saved!.raw_fields)
+    expect(rawFields.names).toContain('mood')
+    expect(rawFields.values.mood).toBe('happy')
+  })
+
+  it('Authorization ヘッダの値を raw_headers に残さない', async () => {
+    const form = new FormData()
+    form.set('client', 'ring')
+
+    const res = await send(post(form))
+    const { id } = await res.json<{ id: string }>()
+    const saved = await getRecording(env.DB, id)
+
+    expect(saved!.raw_headers).not.toContain(TOKEN)
+    expect(JSON.parse(saved!.raw_headers).authorization).toBe('[masked]')
+  })
+})

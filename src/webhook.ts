@@ -1,0 +1,76 @@
+import type { Context } from 'hono'
+import { verifyBearerToken } from './auth'
+import { insertRecording } from './db'
+import type { Env, Recording } from './types'
+
+function maskHeaders(headers: Headers): string {
+  const out: Record<string, string> = {}
+  headers.forEach((value, key) => {
+    out[key] = key.toLowerCase() === 'authorization' ? '[masked]' : value
+  })
+  return JSON.stringify(out)
+}
+
+function parseRecordedAt(value: string | null): number | null {
+  if (value === null) return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+export async function handleWebhook(c: Context<{ Bindings: Env }>): Promise<Response> {
+  if (!verifyBearerToken(c.req.header('authorization'), c.env.WEBHOOK_TOKEN)) {
+    return c.json({ error: 'unauthorized' }, 401)
+  }
+
+  const id = crypto.randomUUID()
+  const now = Date.now()
+  const rawHeaders = maskHeaders(c.req.raw.headers)
+
+  const form = await c.req.raw.formData()
+
+  const names: string[] = []
+  const values: Record<string, string> = {}
+  for (const [name, value] of form.entries()) {
+    names.push(name)
+    if (typeof value === 'string') values[name] = value
+  }
+
+  const recordedAtRaw = form.get('recordedAt')
+  const client = form.get('client')
+  const transcription = form.get('transcription')
+  const audio = form.get('audio')
+
+  let audioKey: string | null = null
+  let audioSize: number | null = null
+  let audioContentType: string | null = null
+
+  if (audio instanceof File) {
+    audioKey = `audio/${id}.m4a`
+    audioContentType = audio.type || 'audio/mp4'
+    const bytes = await audio.arrayBuffer()
+    audioSize = bytes.byteLength
+    await c.env.BUCKET.put(audioKey, bytes, {
+      httpMetadata: { contentType: audioContentType },
+    })
+  }
+
+  const recording: Recording = {
+    id,
+    recorded_at: parseRecordedAt(typeof recordedAtRaw === 'string' ? recordedAtRaw : null),
+    client: typeof client === 'string' ? client : null,
+    transcription: typeof transcription === 'string' ? transcription : null,
+    audio_key: audioKey,
+    audio_size: audioSize,
+    audio_content_type: audioContentType,
+    status: 'ok',
+    raw_headers: rawHeaders,
+    raw_fields: JSON.stringify({ names, values }),
+    raw_body_key: null,
+    notify_error: null,
+    created_at: now,
+  }
+
+  await insertRecording(c.env.DB, recording)
+
+  return c.json({ id }, 200)
+}
