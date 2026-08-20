@@ -5,8 +5,14 @@ import { getRecording } from '../src/db'
 
 const TOKEN = 'test-token'
 
+let slackCalls: { url: string; init: RequestInit }[] = []
+
 beforeEach(() => {
-  vi.stubGlobal('fetch', async () => new Response('ok', { status: 200 }))
+  slackCalls = []
+  vi.stubGlobal('fetch', async (url: string | URL, init: RequestInit = {}) => {
+    slackCalls.push({ url: String(url), init })
+    return new Response('ok', { status: 200 })
+  })
 })
 
 afterEach(() => {
@@ -87,6 +93,12 @@ describe('POST /webhook', () => {
     expect(saved?.client).toBe('ring')
     expect(saved?.recorded_at).toBe(1755000000000)
     expect(saved?.audio_key).toBeNull()
+
+    // handleWebhook -> ctx.waitUntil(notifySlack(...)) の結線自体を確認する。
+    expect(slackCalls).toHaveLength(1)
+    expect(slackCalls[0].url).toBe('https://hooks.slack.example/services/test')
+    const body = JSON.parse(slackCalls[0].init.body as string)
+    expect(body.text).toBe('牛乳を買う')
   })
 
   it('音声のみを R2 に保存する', async () => {
@@ -108,6 +120,31 @@ describe('POST /webhook', () => {
     const object = await env.BUCKET.get(`audio/${id}.m4a`)
     expect(object).not.toBeNull()
     expect(await object!.arrayBuffer()).toEqual(new Uint8Array([1, 2, 3, 4]).buffer)
+  })
+
+  it('宣言された Content-Type が audio/* でなければ既定値にフォールバックする', async () => {
+    const form = new FormData()
+    form.set('client', 'ring')
+    form.set(
+      'audio',
+      new File([new Uint8Array([1, 2, 3, 4])], 'rec.m4a', { type: 'text/html' }),
+    )
+
+    const res = await send(post(form))
+    expect(res.status).toBe(200)
+
+    const { id } = await res.json<{ id: string }>()
+    const saved = await getRecording(env.DB, id)
+    expect(saved?.audio_content_type).not.toBe('text/html')
+    expect(saved?.audio_content_type).toBe('audio/mp4')
+
+    const audioRes = await send(
+      new Request(`https://index01.test/r/${id}/audio`, {
+        headers: { authorization: `Basic ${btoa('admin:test-password')}` },
+      }),
+    )
+    expect(audioRes.headers.get('content-type')).not.toBe('text/html')
+    expect(audioRes.headers.get('x-content-type-options')).toBe('nosniff')
   })
 
   it('音声と文字起こしの両方を保存する', async () => {

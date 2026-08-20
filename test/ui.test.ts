@@ -47,6 +47,7 @@ describe('閲覧 UI', () => {
     expect(res.status).toBe(200)
 
     const html = await res.text()
+    expect(html.trimStart().toLowerCase()).toMatch(/^<!doctype html>/)
     expect(html).toContain('牛乳を買う')
     expect(html).toContain('/r/ui-list')
   })
@@ -58,6 +59,7 @@ describe('閲覧 UI', () => {
     expect(res.status).toBe(200)
 
     const html = await res.text()
+    expect(html.trimStart().toLowerCase()).toMatch(/^<!doctype html>/)
     expect(html).toContain('詳細ページの本文')
     expect(html).toContain('[masked]')
   })
@@ -65,6 +67,21 @@ describe('閲覧 UI', () => {
   it('存在しない詳細は 404', async () => {
     const res = await get('/r/missing', { authorization: CREDS })
     expect(res.status).toBe(404)
+  })
+
+  it('生ボディがあればダウンロードリンクを出す', async () => {
+    await insertRecording(env.DB, {
+      ...base,
+      id: 'ui-raw',
+      transcription: null,
+      status: 'unparsed',
+      raw_body_key: 'raw/ui-raw.bin',
+    })
+
+    const res = await get('/r/ui-raw', { authorization: CREDS })
+    const html = await res.text()
+    expect(html).toContain('raw/ui-raw.bin')
+    expect(html).toContain('/r/ui-raw/raw')
   })
 
   it('音声があれば audio 要素を出す', async () => {

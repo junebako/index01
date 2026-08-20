@@ -12,6 +12,13 @@ function maskHeaders(headers: Headers): string {
   return JSON.stringify(out)
 }
 
+// 送信元が名乗る Content-Type をそのまま R2 に保存して配信すると、text/html などを
+// 宣言されたときに同一オリジンから任意の HTML が返ってしまう (stored XSS)。
+// audio/* を名乗る場合だけ信用し、それ以外はデフォルトにフォールバックする。
+function normalizeAudioContentType(declared: string): string {
+  return declared.toLowerCase().startsWith('audio/') ? declared : 'audio/mp4'
+}
+
 function parseRecordedAt(value: string | null): number | null {
   if (value === null) return null
   if (!/^-?\d+$/.test(value)) return null
@@ -82,7 +89,7 @@ export async function handleWebhook(c: Context<{ Bindings: Env }>): Promise<Resp
 
   if (audio instanceof File) {
     audioKey = `audio/${id}.m4a`
-    audioContentType = audio.type || 'audio/mp4'
+    audioContentType = normalizeAudioContentType(audio.type)
     const bytes = await audio.arrayBuffer()
     audioSize = bytes.byteLength
     await c.env.BUCKET.put(audioKey, bytes, {
