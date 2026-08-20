@@ -22,7 +22,6 @@ export default defineConfig(async () => {
             DASHBOARD_USER: 'admin',
             DASHBOARD_PASSWORD: 'test-password',
             SLACK_WEBHOOK_URL: 'https://hooks.slack.example/services/test',
-            PUBLIC_BASE_URL: 'https://index01.test',
           },
         },
       }),

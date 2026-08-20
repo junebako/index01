@@ -26,30 +26,28 @@ afterEach(() => {
 
 describe('buildSlackText', () => {
   it('文字起こしがあれば本文に含める', () => {
-    const text = buildSlackText({ ...base, transcription: '牛乳を買う' }, 'https://index01.test')
+    const text = buildSlackText({ ...base, transcription: '牛乳を買う' })
     expect(text).toContain('牛乳を買う')
-    expect(text).toContain('https://index01.test/r/slack-1')
+    expect(text).not.toMatch(/https?:\/\//)
   })
 
   it('300 文字を超える文字起こしは切り詰める', () => {
-    const text = buildSlackText({ ...base, transcription: 'あ'.repeat(400) }, 'https://index01.test')
+    const text = buildSlackText({ ...base, transcription: 'あ'.repeat(400) })
     expect(text).toContain('あ'.repeat(300))
     expect(text).not.toContain('あ'.repeat(301))
     expect(text).toContain('...')
   })
 
   it('音声のみなら容量を出す', () => {
-    const text = buildSlackText(
-      { ...base, audio_key: 'audio/slack-1.m4a', audio_size: 2048 },
-      'https://index01.test',
-    )
+    const text = buildSlackText({ ...base, audio_key: 'audio/slack-1.m4a', audio_size: 2048 })
     expect(text).toContain('音声のみ')
     expect(text).toContain('2 KB')
   })
 
   it('unparsed ならその旨を出す', () => {
-    const text = buildSlackText({ ...base, status: 'unparsed' }, 'https://index01.test')
+    const text = buildSlackText({ ...base, status: 'unparsed' })
     expect(text).toContain('パースできませんでした')
+    expect(text).not.toMatch(/https?:\/\//)
   })
 })
 
@@ -72,7 +70,7 @@ describe('notifySlack', () => {
     expect(headers.get('content-type')).toBe('application/json')
     const body = JSON.parse(calls[0].init.body as string)
     expect(body.text).toContain('テスト送信')
-    expect(body.text).toContain('https://index01.test/r/slack-ok')
+    expect(body.text).not.toMatch(/https?:\/\//)
 
     const saved = await getRecording(env.DB, 'slack-ok')
     expect(saved?.notify_error).toBeNull()

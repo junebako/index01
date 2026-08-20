@@ -4,9 +4,6 @@
   "main": "src/index.tsx",
   "compatibility_date": "2026-08-20",
   "observability": { "enabled": true },
-  "vars": {
-    "PUBLIC_BASE_URL": "https://index01.juneboku.workers.dev"
-  },
   "d1_databases": [
     {
       "binding": "DB",

@@ -5,7 +5,6 @@ export type Env = {
   DASHBOARD_USER: string
   DASHBOARD_PASSWORD: string
   SLACK_WEBHOOK_URL?: string
-  PUBLIC_BASE_URL: string
 }
 
 export type RecordingStatus = 'ok' | 'unparsed'

@@ -95,17 +95,7 @@ npx wrangler secret put SLACK_WEBHOOK_URL
 npm run deploy
 ```
 
-出力される `https://<worker名>.<account>.workers.dev` (例: `https://index01.example.workers.dev`。`<worker名>` と `<account>` は実際のデプロイ結果に置き換える) を控える。
-
-### 5. `PUBLIC_BASE_URL` を実 URL に直して再デプロイする
-
-`wrangler.jsonc` の `vars.PUBLIC_BASE_URL` (デフォルトは `http://localhost:8787`) を Step 4 で確認した実際の URL に書き換えてから、もう一度デプロイする。
-
-```bash
-npm run deploy
-```
-
-`PUBLIC_BASE_URL` は Slack 通知メッセージ内のリンク生成に使われる var (secret ではない) で、`wrangler.jsonc` にそのまま書く。
+出力される `https://<worker名>.<account>.workers.dev` (例: `https://index01.example.workers.dev`。`<worker名>` と `<account>` は実際のデプロイ結果に置き換える) を、次の Index01 アプリ側の設定で使うので控える。
 
 ## Index01 アプリ側の設定
 
