@@ -5,13 +5,13 @@
   "compatibility_date": "2026-08-20",
   "observability": { "enabled": true },
   "vars": {
-    "PUBLIC_BASE_URL": "http://localhost:8787"
+    "PUBLIC_BASE_URL": "https://index01.juneboku.workers.dev"
   },
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "index01",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "6cc91012-1d7a-4cf8-9129-928564068fc1",
       "migrations_dir": "migrations"
     }
   ],
