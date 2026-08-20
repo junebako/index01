@@ -100,6 +100,20 @@ describe('notifySlack', () => {
     expect(saved?.notify_error).toContain('network down')
   })
 
+  it('例外メッセージに Webhook URL が含まれていても notify_error には保存しない', async () => {
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError(`fetch failed for ${env.SLACK_WEBHOOK_URL}`)
+    })
+
+    await insertRecording(env.DB, { ...base, id: 'slack-leak' })
+
+    await notifySlack(env, { ...base, id: 'slack-leak' })
+
+    const saved = await getRecording(env.DB, 'slack-leak')
+    expect(saved?.notify_error).not.toContain(env.SLACK_WEBHOOK_URL as string)
+    expect(saved?.notify_error).toContain('[redacted]')
+  })
+
   it('SLACK_WEBHOOK_URL が未設定なら何もしない', async () => {
     const fetchSpy = vi.fn()
     vi.stubGlobal('fetch', fetchSpy)

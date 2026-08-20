@@ -22,6 +22,14 @@ export function buildSlackText(recording: Recording): string {
   return `音声のみ${size}`
 }
 
+// 例外メッセージに (fetch がリクエスト URL を埋め込むなどして) Slack Webhook URL 自体が
+// 含まれてしまうことがある。それをそのまま notify_error に保存すると、シークレットである
+// Webhook URL が D1 経由で詳細ページに表示されてしまうため、保存前に伏せ字にする。
+function redactWebhookUrl(message: string, webhookUrl: string | undefined): string {
+  if (!webhookUrl) return message
+  return message.split(webhookUrl).join('[redacted]')
+}
+
 export async function notifySlack(env: Env, recording: Recording): Promise<void> {
   if (!env.SLACK_WEBHOOK_URL) return
 
@@ -36,6 +44,6 @@ export async function notifySlack(env: Env, recording: Recording): Promise<void>
       await setNotifyError(env.DB, recording.id, `slack responded ${res.status}`)
     }
   } catch (error) {
-    await setNotifyError(env.DB, recording.id, String(error))
+    await setNotifyError(env.DB, recording.id, redactWebhookUrl(String(error), env.SLACK_WEBHOOK_URL))
   }
 }
