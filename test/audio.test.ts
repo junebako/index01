@@ -1,5 +1,5 @@
 import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
-import { describe, it, expect, beforeAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest'
 import app from '../src/index'
 import { insertRecording } from '../src/db'
 import type { Recording } from '../src/types'
@@ -47,6 +47,7 @@ describe('GET /r/:id/audio', () => {
     expect(res.status).toBe(200)
     expect(res.headers.get('content-type')).toBe('audio/mp4')
     expect(res.headers.get('accept-ranges')).toBe('bytes')
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff')
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]))
   })
 
@@ -104,5 +105,29 @@ describe('GET /r/:id/audio', () => {
 
   it('存在しない録音は 404', async () => {
     expect((await get('/r/does-not-exist/audio', { authorization: CREDS })).status).toBe(404)
+  })
+
+  describe('R2 が Range 不能で例外を投げる場合 (実運用の R2 で観測された挙動)', () => {
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it('Range 指定時に BUCKET.get が例外を投げても、事前判定と同じ 416 で応答する', async () => {
+      vi.spyOn(env.BUCKET, 'get').mockRejectedValueOnce(new Error('Range Not Satisfiable'))
+
+      const res = await get('/r/audio-1/audio', { authorization: CREDS, range: 'bytes=999999-' })
+      expect(res.status).toBe(416)
+      expect(res.headers.get('content-range')).toBe('bytes */8')
+      expect(res.headers.get('x-content-type-options')).toBe('nosniff')
+    })
+
+    it('Range 指定がないのに BUCKET.get が例外を投げた場合は 416 に倒さず素通りさせる', async () => {
+      vi.spyOn(env.BUCKET, 'get').mockRejectedValueOnce(new Error('boom'))
+
+      const res = await get('/r/audio-1/audio', { authorization: CREDS })
+      // 416 (Range 不能扱い) にはならない。Hono の既定のエラーハンドラが 500 として処理する。
+      expect(res.status).not.toBe(416)
+      expect(res.status).toBe(500)
+    })
   })
 })
