@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { html } from 'hono/html'
 import { handleWebhook } from './webhook'
+import { handleTranscriptions } from './api'
 import { dashboardAuth } from './auth'
 import { listRecordings, getRecording } from './db'
 import { IndexPage, DetailPage } from './views'
@@ -55,6 +56,7 @@ function isSatisfiableRange(rangeHeader: string, size: number): boolean | null {
 
 app.get('/health', (c) => c.json({ ok: true }))
 app.post('/webhook', handleWebhook)
+app.get('/api/transcriptions', handleTranscriptions)
 
 app.use('/', dashboardAuth)
 app.use('/r/*', dashboardAuth)

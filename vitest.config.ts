@@ -19,6 +19,7 @@ export default defineConfig(async () => {
           bindings: {
             TEST_MIGRATIONS: migrations,
             WEBHOOK_TOKEN: 'test-token',
+            API_TOKEN: 'test-api-token',
             DASHBOARD_USER: 'admin',
             DASHBOARD_PASSWORD: 'test-password',
             SLACK_WEBHOOK_URL: 'https://hooks.slack.example/services/test',

@@ -11,6 +11,7 @@ Pebble Index01 (ウェアラブルレコーダー) の Webhook を受け取り�
 - 保存後、Slack Incoming Webhook に通知する (`ctx.waitUntil` で実行するためリクエストの応答を遅らせない)。Slack への通知が失敗してもリクエスト自体は失敗させず、失敗内容は該当レコードの `notify_error` に記録する
 - `GET /` (一覧) と `GET /r/:id` (詳細) で Basic 認証の閲覧 UI を提供する (Hono の JSX でサーバーサイドレンダリング)
 - `GET /r/:id/audio` は HTTP Range に対応した音声ストリーミングを提供し、ブラウザの `<audio>` 要素でシークできる
+- `GET /api/transcriptions` で文字起こしのある録音を JSON で返す (Bearer トークン認証。詳細は「文字起こし取得 API」を参照)
 - `GET /health` は認証不要のヘルスチェック (`{"ok":true}`)
 
 ## Webhook 仕様の出典
@@ -78,10 +79,13 @@ npm run migrate:remote
 openssl rand -hex 32
 ```
 
-その値を含め、以下のシークレットを登録する。
+`API_TOKEN` (文字起こし取得 API 用) も同じ方法で、`WEBHOOK_TOKEN` とは別の値を生成する。
+
+それらの値を含め、以下のシークレットを登録する。
 
 ```bash
 npx wrangler secret put WEBHOOK_TOKEN
+npx wrangler secret put API_TOKEN
 npx wrangler secret put DASHBOARD_USER
 npx wrangler secret put DASHBOARD_PASSWORD
 npx wrangler secret put SLACK_WEBHOOK_URL
@@ -114,7 +118,41 @@ Index01 の設定画面 (MCP Webhook) に以下を入力する。
 | --- | --- | --- |
 | `GET /health` | 不要 | ヘルスチェック。`{"ok":true}` を返す |
 | `POST /webhook` | Bearer トークン (`Authorization: Bearer <WEBHOOK_TOKEN>`) | Index01 からの Webhook を受け取る |
+| `GET /api/transcriptions` | Bearer トークン (`Authorization: Bearer <API_TOKEN>`) | 文字起こしの JSON 一覧 |
 | `GET /` | Basic 認証 (`DASHBOARD_USER` / `DASHBOARD_PASSWORD`) | 録音一覧 UI |
 | `GET /r/:id` | Basic 認証 | 録音詳細 UI |
 | `GET /r/:id/audio` | Basic 認証 | 音声のストリーミング配信 (Range 対応) |
 | `GET /r/:id/raw` | Basic 認証 | パース不能だった生ボディのダウンロード (`raw_body_key` がある録音のみ) |
+
+## 文字起こし取得 API
+
+`GET /api/transcriptions` は、文字起こしを持つ録音だけを JSON で返す。音声のみの録音と unparsed の録音は含まない。
+
+| クエリ | 内容 |
+| --- | --- |
+| `limit` | 新着 n 件を新しい順 (受信日時の降順) で返す。省略時は 20、上限は 100 |
+| `since` | epoch ミリ秒。この時刻以降 (含む) に録音されたものを返す |
+| `until` | epoch ミリ秒。この時刻より前 (含まない) に録音されたものを返す |
+
+- `since` か `until` のどちらかがあれば、その範囲の分を古い順に全件返し、`limit` は無視する。片方だけの指定もできる
+- 範囲の判定には録音日時 (`recorded_at`) を使い、無い場合は受信日時 (`created_at`) で代用する
+- `since` / `until` が整数でない場合や `since >= until` の場合は 400 を返す
+
+```bash
+curl -H "Authorization: Bearer $API_TOKEN" \
+  "https://<worker名>.<account>.workers.dev/api/transcriptions?since=1790000000000&until=1790086400000"
+```
+
+```json
+{
+  "items": [
+    {
+      "id": "…",
+      "recorded_at": 1790000000000,
+      "created_at": 1790000001234,
+      "transcription": "文字起こし全文",
+      "url": "https://<worker名>.<account>.workers.dev/r/…"
+    }
+  ]
+}
+```

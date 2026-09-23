@@ -2,6 +2,7 @@ export type Env = {
   DB: D1Database
   BUCKET: R2Bucket
   WEBHOOK_TOKEN: string
+  API_TOKEN: string
   DASHBOARD_USER: string
   DASHBOARD_PASSWORD: string
   SLACK_WEBHOOK_URL?: string

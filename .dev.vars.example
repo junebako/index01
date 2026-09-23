@@ -1,4 +1,5 @@
 WEBHOOK_TOKEN=dev-token
+API_TOKEN=dev-api-token
 DASHBOARD_USER=admin
 DASHBOARD_PASSWORD=dev-password
 SLACK_WEBHOOK_URL=
